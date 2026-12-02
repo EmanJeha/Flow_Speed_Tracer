@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flow Speed Tracer · MIS</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, "Segoe UI", Arial, sans-serif; background: #EEF3F9; color: #1E2A3A; }
+  header { background: #16325C; color: #fff; padding: 14px 24px; border-bottom: 5px solid #F28C28; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 26px; } header span { opacity: .85; }
+  main { display: grid; grid-template-columns: minmax(320px, 1fr) 440px; gap: 20px; padding: 20px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .card { background: #fff; border-radius: 16px; padding: 16px 18px; border: 2px solid #D5DEEA; margin-bottom: 14px; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #16325C; }
+  h3 { margin: 12px 0 6px; font-size: 16px; color: #16325C; }
+  .stage { position: relative; background: #0E1A2C; border-radius: 16px; overflow: hidden; }
+  #view { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; }
+  .stage .hint { position: absolute; inset: 0; display: grid; place-items: center; color: #9fb3cc; text-align: center; padding: 30px; pointer-events: none; }
+  button, .filebtn { font: inherit; font-weight: 700; padding: 9px 14px; border: 0; border-radius: 999px; background: #0FA3B1; color: #fff; cursor: pointer; display: inline-block; }
+  button.sec, .filebtn.sec { background: #fff; color: #16325C; border: 2px solid #16325C; }
+  button.org { background: #F28C28; } button.red { background: #E5484D; } button.on { outline: 3px solid #16325C; outline-offset: 2px; }
+  button.sm { padding: 5px 10px; font-size: 13px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=file] { display: none; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .step { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 2px solid #f0f3f8; }
+  .step:first-of-type { border-top: 0; }
+  .step .n { flex: none; width: 30px; height: 30px; border-radius: 9px; background: #D5DEEA; color: #fff; display: grid; place-items: center; font-weight: 800; }
+  .step.done .n { background: #2BB673; } .step.cur .n { background: #F28C28; }
+  .step b { display: block; } .step small { color: #55657A; }
+  .step > div { flex: 1; min-width: 0; }
+  label.f { font-weight: 700; font-size: 14px; color: #55657A; }
+  input[type=number], input[type=text], select { width: 80px; font: inherit; padding: 5px 8px; border-radius: 8px; border: 2px solid #D5DEEA; background: #fff; }
+  input[type=text] { width: 130px; } select { width: auto; }
+  input[type=range] { width: 100%; }
+  #status { margin: 10px 0 0; font-weight: 700; color: #55657A; }
+  .big { font-size: 30px; font-weight: 800; color: #16325C; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
+  .stat { background: #F4F7FB; border-radius: 12px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 20px; color: #16325C; } .stat span { font-size: 12px; color: #55657A; font-weight: 700; }
+  canvas.plot { width: 100%; height: auto; background: #fbfcfe; border-radius: 12px; border: 1px solid #E3E9F1; margin-top: 8px; }
+  .tbl { max-height: 220px; overflow: auto; font-size: 13px; margin-top: 8px; }
+  .tbl table { border-collapse: collapse; width: 100%; }
+  .tbl td, .tbl th { border-bottom: 1px solid #E3E9F1; padding: 3px 6px; text-align: right; }
+  .tbl th { position: sticky; top: 0; background: #fff; }
+  .tbl td:first-child, .tbl th:first-child { text-align: left; }
+  .note { font-size: 14px; color: #55657A; }
+  .sci { background: #FFF6EC; border: 2px solid #F8D4AE; border-radius: 12px; padding: 10px 12px; font-size: 14px; color: #6B4A22; margin-top: 10px; }
+  .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #ccc; display: inline-block; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; color: #fff; }
+</style>
+</head>
+<body>
+<header><h1>💧 Flow Speed Tracer</h1><span>Project 01 · Compare the surface speed of two water flows · MIS Science + ICT</span></header>
+<main>
+  <section>
+    <div class="stage">
+      <canvas id="view" width="640" height="480"></canvas>
+      <div class="hint" id="hint">Load a top-down video of a floating marker,<br>use the webcam, or press “Sample: flow A”.</div>
+    </div>
+    <video id="video" playsinline muted preload="auto" style="display:none"></video>
+    <div class="row">
+      <button class="sec" id="prev" disabled>◀ frame</button>
+      <button class="sec" id="next" disabled>frame ▶</button>
+      <span id="tlabel" style="font-weight:800;min-width:110px">t = 0.000 s</span>
+    </div>
+    <input type="range" id="seek" min="0" max="1000" value="0" disabled>
+    <p id="status">Step 1: load a video or start the webcam.</p>
+    <div class="card" style="margin-top:14px">
+      <h2>📈 Speed of the marker</h2>
+      <div class="stats">
+        <div class="stat"><span>Average speed</span><b id="vAvg">—</b></div>
+        <div class="stat"><span>Spread (SD)</span><b id="vSd">—</b></div>
+        <div class="stat"><span>Fastest (smoothed)</span><b id="vMax">—</b></div>
+        <div class="stat"><span>Missing frames</span><b id="vMiss">—</b></div>
+      </div>
+      <canvas class="plot" id="plot" width="900" height="380"></canvas>
+      <div class="note">Grey dots = raw frame-to-frame speed. Orange line = smoothed speed (moving average). Gaps = frames where the marker was lost (counted as missing, not as zero).</div>
+      <div class="row"><button class="sec" id="csvBtn" disabled>⬇ This trial (CSV)</button></div>
+    </div>
+  </section>
+  <section>
+    <div class="card">
+      <h2>🎬 Steps</h2>
+      <div class="step cur" id="s1"><span class="n">1</span><div><b>Load a video or start the webcam</b><small>Camera above the tray, ruler at water level.</small>
+        <div class="row" style="margin-top:6px"><label class="filebtn">📂 Load video<input type="file" id="file" accept="video/*"></label><button class="sec" id="camBtn">📷 Webcam</button></div>
+        <div class="row"><button class="sec sm" id="sampleA">Sample: flow A</button><button class="sec sm" id="sampleB">Sample: flow B</button></div>
+        <div class="row"><label class="f">Frames per second</label><input type="number" id="fps" value="30" min="5" max="480"></div></div></div>
+      <div class="step" id="s2"><span class="n">2</span><div><b>Click the marker</b><small>Go to a frame where the marker is visible, press the button, then click on it.</small>
+        <div class="row" style="margin-top:6px"><button class="sec" id="pickBtn" disabled>🎯 Click the marker</button><span class="swatch" id="swatch"></span></div></div></div>
+      <div class="step" id="s3"><span class="n">3</span><div><b>Calibrate the scale</b><small>Click two marks on the ruler that are a known distance apart.</small>
+        <div class="row" style="margin-top:6px"><button class="sec" id="calBtn" disabled>📏 Mark the ruler</button><label class="f">Distance</label><input type="number" id="calCm" value="40" min="0.1" step="0.1"><label class="f">cm</label></div>
+        <div class="note" id="calOut"></div></div></div>
+      <div class="step" id="s4"><span class="n">4</span><div><b>Track the marker</b><small>Video: the computer goes frame by frame. Webcam: press Track, then Stop.</small>
+        <div class="row" style="margin-top:6px"><button class="org" id="trackBtn" disabled>▶ Track</button><button class="red" id="stopBtn" disabled>■ Stop</button></div>
+        <label class="f">Colour match tolerance</label><input type="range" id="tol" min="20" max="140" value="60">
+        <div class="row"><label class="f">Smoothing window</label><input type="number" id="win" value="5" min="1" max="31" step="2"><label class="f">frames</label></div></div></div>
+      <div class="step" id="s5"><span class="n">5</span><div><b>Save the trial</b><small>Save repeated trials into flow A or flow B, then compare.</small>
+        <div class="row" style="margin-top:6px"><select id="group"><option value="A">Flow A</option><option value="B">Flow B</option></select><button id="saveBtn" disabled>💾 Save trial</button></div></div></div>
+    </div>
+    <div class="card">
+      <h2>⚖️ Compare flow A and flow B</h2>
+      <canvas class="plot" id="bars" width="760" height="320"></canvas>
+      <div class="note" id="cmpNote">Save at least two trials for each flow. Error bars show ± 1 standard deviation between trials.</div>
+      <div class="tbl" id="trialTbl"></div>
+      <div class="row"><button class="sec" id="sumBtn" disabled>⬇ All trials (CSV)</button><button class="sec sm" id="clrBtn">Clear trials</button></div>
+      <div class="sci"><b>Scientific note:</b> the marker shows the <b>surface speed along its path</b>. It does not measure the flow through the whole channel.</div>
+    </div>
+  </section>
+</main>
+<script>
+// ===== MIS computer-vision toolkit (shared by the Science + ICT projects) =====
+const $ = (id) => document.getElementById(id);
+const video = $('video'), view = $('view'), ctx = view.getContext('2d', { willReadFrequently: true });
+const SRC = { loaded: false, live: false, stream: null, busy: false };
+const status = (t) => $('status').innerHTML = t;
+const fps = () => Math.max(1, +$('fps').value || 30);
+const setStep = (n, total) => { for (let k = 1; k <= total; k++) { const e = $('s' + k); if (e) e.className = 'step ' + (k < n ? 'done' : k === n ? 'cur' : ''); } };
+const mean = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN;
+const sd = (a) => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); };
+const fmt = (v, d = 2) => (v === null || v === undefined || !isFinite(v)) ? '—' : (+v).toFixed(d);
+let overlay = () => {};            // each project draws its own marks on top of the frame
+let onLiveFrame = null;            // called for every webcam frame while live
+
+// ---------- video frames ----------
+function seekTo(t) {
+  // wait until the browser has really shown the new frame, not just finished seeking
+  return new Promise((res) => {
+    let ok = false; const finish = () => { if (!ok) { ok = true; res(); } };
+    if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(() => finish());
+    const done = () => { video.removeEventListener('seeked', done); setTimeout(finish, 'requestVideoFrameCallback' in video ? 250 : 60); };
+    video.addEventListener('seeked', done); video.currentTime = Math.max(0, Math.min(video.duration - 0.0005, t));
+  });
+}
+const frameIdx = () => Math.round(video.currentTime * fps() - 0.5);
+const lastFrame = () => Math.floor(video.duration * fps()) - 1;
+const curT = () => SRC.live ? performance.now() / 1000 : video.currentTime;
+async function gotoFrame(i) { await seekTo((Math.max(0, i) + 0.5) / fps()); render(); }
+function grab() { ctx.drawImage(video, 0, 0, view.width, view.height); }
+function render() {
+  if (!SRC.loaded) return;
+  grab(); overlay();
+  if (!SRC.live) { $('tlabel').textContent = `t = ${video.currentTime.toFixed(3)} s`; $('seek').value = Math.round(video.currentTime / (video.duration || 1) * 1000); }
+  else $('tlabel').textContent = '● LIVE camera';
+}
+function fitView(w, h) { const s = Math.min(1, 960 / w); view.width = Math.round(w * s); view.height = Math.round(h * s); }
+function frameControls(on) { ['prev', 'next', 'seek'].forEach((k) => $(k).disabled = !on); }
+function loadSrc(src, f, ready) {
+  stopCam(); video.srcObject = null; video.src = src; if (f) $('fps').value = f;
+  video.onloadeddata = async () => {
+    fitView(video.videoWidth, video.videoHeight); SRC.loaded = true; SRC.live = false; $('hint').style.display = 'none';
+    frameControls(true); await gotoFrame(0); ready && ready();
+  };
+  video.onerror = () => status('⚠️ This video could not be opened. Try an MP4 file.');
+}
+function loadSample(file, f, ready) {
+  status('Loading the sample video…');
+  fetch(file).then((r) => { if (!r.ok) throw 0; return r.blob(); }).then((b) => loadSrc(URL.createObjectURL(b), f, ready))
+    .catch(() => status(`⚠️ ${file} was not found. Upload it next to index.html.`));
+}
+async function startCam(ready) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status('⚠️ This browser cannot use the camera. Open the page in Chrome or Edge over https (GitHub Pages).'); return; }
+  try {
+    stopCam();
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    SRC.stream = stream; video.removeAttribute('src'); video.srcObject = stream; await video.play();
+    fitView(video.videoWidth || 640, video.videoHeight || 480); SRC.loaded = true; SRC.live = true; $('hint').style.display = 'none'; frameControls(false);
+    const loop = () => { if (!SRC.live) return; grab(); if (onLiveFrame) onLiveFrame(performance.now() / 1000); render(); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop); ready && ready();
+  } catch (e) {
+    const m = { NotAllowedError: 'Camera permission was blocked. Click the camera icon in the address bar and choose Allow, then try again.',
+      NotFoundError: 'No camera was found. Plug in a webcam or use a video file.', NotReadableError: 'The camera is being used by another app (Teams, Zoom…). Close it and try again.' };
+    status('⚠️ ' + (m[e.name] || ('Camera error: ' + e.message)));
+  }
+}
+function stopCam() { if (SRC.stream) { SRC.stream.getTracks().forEach((t) => t.stop()); SRC.stream = null; } SRC.live = false; }
+function wireSource(ready) {
+  $('file').onchange = (e) => { const f = e.target.files[0]; if (f) loadSrc(URL.createObjectURL(f), null, ready); };
+  if ($('camBtn')) $('camBtn').onclick = () => startCam(ready);
+  $('prev').onclick = () => gotoFrame(frameIdx() - 1);
+  $('next').onclick = () => gotoFrame(frameIdx() + 1);
+  $('seek').oninput = (e) => seekTo(e.target.value / 1000 * video.duration).then(render);
+}
+
+// ---------- mouse on the video ----------
+const toPx = (ev) => { const r = view.getBoundingClientRect(); return [(ev.clientX - r.left) * view.width / r.width, (ev.clientY - r.top) * view.height / r.height]; };
+function avgColor(x, y, r = 3) {
+  const d = ctx.getImageData(Math.round(x) - r, Math.round(y) - r, 2 * r + 1, 2 * r + 1).data; let R = 0, G = 0, B = 0;
+  for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; }
+  const n = d.length / 4; return [R / n, G / n, B / n];
+}
+const rgb = (c) => `rgb(${c.map(Math.round).join(',')})`;
+
+// ---------- computer vision: find a coloured marker (centroid of matching pixels) ----------
+function findColor(col, tol, near, R = 80, img = null) {
+  const W = view.width, H = view.height; img = img || ctx.getImageData(0, 0, W, H).data;
+  const x0 = near ? Math.max(0, near[0] - R) : 0, x1 = near ? Math.min(W, near[0] + R) : W, y0 = near ? Math.max(0, near[1] - R) : 0, y1 = near ? Math.min(H, near[1] + R) : H;
+  let sx = 0, sy = 0, n = 0; const t2 = tol * tol;
+  for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) {
+    const i = (y * W + x) * 4, dr = img[i] - col[0], dg = img[i + 1] - col[1], db = img[i + 2] - col[2];
+    if (dr * dr + dg * dg + db * db < t2) { sx += x; sy += y; n++; }
+  }
+  if (n < 6) return null;
+  const cx = sx / n, cy = sy / n;
+  if (cx < 8 || cy < 8 || cx > W - 8 || cy > H - 8) return null;   // marker half out of the picture
+  return [cx, cy, n];
+}
+
+// ---------- maths ----------
+function fitLine(xs, ys) {
+  const n = xs.length, mx = mean(xs), my = mean(ys); let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+  const m = sxx ? sxy / sxx : 0; return { m, b: my - m * mx, r2: (sxx && syy) ? (sxy * sxy) / (sxx * syy) : 0 };
+}
+
+// ---------- charts ----------
+// series: [{ pts: [[x, y], ...] (y may be null = gap), color, line, dots, width, dash }]
+function drawChart(c, o) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, L = 78, Bm = 52, T = 46, Rm = 18;
+  g.clearRect(0, 0, W, H); g.font = 'bold 20px Inter, Arial'; g.fillStyle = '#55657A';
+  const all = o.series.flatMap((s) => s.pts.filter((p) => p[1] !== null && isFinite(p[1])));
+  (o.hlines || []).forEach((h) => all.push([NaN, h.y]));
+  if (!all.length) { g.fillText('No data yet', W / 2 - 60, H / 2); return; }
+  let xmin = o.xmin ?? Math.min(...all.map((p) => p[0]).filter(isFinite)), xmax = o.xmax ?? Math.max(...all.map((p) => p[0]).filter(isFinite));
+  let ymin = o.ymin ?? Math.min(...all.map((p) => p[1])), ymax = o.ymax ?? Math.max(...all.map((p) => p[1]));
+  if (o.zeroY !== false) { ymin = Math.min(0, ymin); ymax = Math.max(0, ymax); }
+  if (xmax === xmin) xmax = xmin + 1; if (ymax === ymin) ymax = ymin + 1;
+  const pad = (ymax - ymin) * 0.08; if (o.ymax === undefined) ymax += pad; if (o.ymin === undefined && ymin < 0) ymin -= pad;
+  const X = (x) => L + (x - xmin) / (xmax - xmin) * (W - L - Rm), Y = (y) => H - Bm - (y - ymin) / (ymax - ymin) * (H - Bm - T);
+  g.strokeStyle = '#DCE3EC'; g.lineWidth = 1;
+  for (let k = 0; k <= 5; k++) {
+    const v = ymin + (ymax - ymin) * k / 5; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rm, Y(v)); g.stroke();
+    g.fillText(Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(Math.abs(ymax - ymin) < 5 ? 2 : 1), 6, Y(v) + 7);
+    const x = xmin + (xmax - xmin) * k / 5; g.fillText(Math.abs(xmax - xmin) < 5 ? x.toFixed(2) : x.toFixed(1), X(x) - 20, H - Bm + 28);
+  }
+  if (ymin < 0) { g.strokeStyle = '#9AA8BA'; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(W - Rm, Y(0)); g.stroke(); }
+  g.fillText(o.xlab || '', W - 16 - g.measureText(o.xlab || '').width, H - 4);
+  g.fillText(o.ylab || '', 6, 24);
+  (o.hlines || []).forEach((h) => { g.strokeStyle = h.color || '#E5484D'; g.setLineDash([10, 8]); g.lineWidth = 2; g.beginPath(); g.moveTo(L, Y(h.y)); g.lineTo(W - Rm, Y(h.y)); g.stroke(); g.setLineDash([]); if (h.label) { g.fillStyle = h.color || '#E5484D'; g.fillText(h.label, h.left ? L + 8 : W - Rm - g.measureText(h.label).width - 4, Y(h.y) - 8); } });
+  (o.vlines || []).forEach((v) => { g.strokeStyle = v.color || '#2BB673'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(v.x), T); g.lineTo(X(v.x), H - Bm); g.stroke(); if (v.label) { g.fillStyle = v.color || '#2BB673'; g.fillText(v.label, X(v.x) + 6, T + 22); } });
+  o.series.forEach((s) => {
+    g.strokeStyle = s.color; g.fillStyle = s.color; g.lineWidth = s.width || 3; g.setLineDash(s.dash || []);
+    if (s.line) { g.beginPath(); let pen = false; s.pts.forEach(([x, y]) => { if (y === null || !isFinite(y)) { pen = false; return; } pen ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)); pen = true; }); g.stroke(); }
+    g.setLineDash([]);
+    if (s.dots) s.pts.forEach(([x, y]) => { if (y === null || !isFinite(y)) return; g.beginPath(); g.arc(X(x), Y(y), s.r || 4, 0, 7); g.fill(); });
+  });
+  if (o.legend) { let lx = Math.max(L + 10, 20 + g.measureText(o.ylab || '').width + 30); o.legend.forEach(([txt, col]) => { g.fillStyle = col; g.fillRect(lx, 8, 16, 16); g.fillStyle = '#334155'; g.fillText(txt, lx + 22, 23); lx += 34 + g.measureText(txt).width; }); }
+}
+// bar chart with optional error bars: bars [{label, value, err, color}]
+function drawBars(c, bars, ylab) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, L = 78, Bm = 52, T = 46, Rm = 18;
+  g.clearRect(0, 0, W, H); g.font = 'bold 22px Inter, Arial'; g.fillStyle = '#55657A';
+  if (!bars.length) { g.fillText('Save trials to compare them here', W / 2 - 150, H / 2); return; }
+  const ymax = Math.max(...bars.map((b) => b.value + (b.err || 0))) * 1.15 || 1, Y = (v) => H - Bm - v / ymax * (H - Bm - T);
+  g.strokeStyle = '#DCE3EC'; for (let k = 0; k <= 5; k++) { const v = ymax * k / 5; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rm, Y(v)); g.stroke(); g.fillText(v.toFixed(ymax < 5 ? 2 : 1), 6, Y(v) + 7); }
+  g.fillText(ylab, 6, 26);
+  const bw = (W - L - Rm) / bars.length;
+  bars.forEach((b, i) => {
+    const x = L + i * bw + bw * 0.2, w = bw * 0.6; g.fillStyle = b.color || '#0FA3B1'; g.fillRect(x, Y(b.value), w, Y(0) - Y(b.value));
+    if (b.err) { g.strokeStyle = '#16325C'; g.lineWidth = 3; const cx = x + w / 2; g.beginPath(); g.moveTo(cx, Y(b.value - b.err)); g.lineTo(cx, Y(b.value + b.err)); g.moveTo(cx - 12, Y(b.value + b.err)); g.lineTo(cx + 12, Y(b.value + b.err)); g.moveTo(cx - 12, Y(b.value - b.err)); g.lineTo(cx + 12, Y(b.value - b.err)); g.stroke(); }
+    g.fillStyle = '#16325C'; g.fillText(b.value.toFixed(2), x + w / 2 - 22, Y(b.value + (b.err || 0)) - 8);
+    g.fillStyle = '#55657A'; g.fillText(b.label, x + w / 2 - g.measureText(b.label).width / 2, H - Bm + 28);
+  });
+}
+function table(el, head, rows) { $(el).innerHTML = `<table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((v) => `<td>${v}</td>`).join('')}</tr>`).join('')}</table>`; }
+function downloadCSV(name, head, rows) {
+  const csv = [head.join(','), ...rows.map((r) => r.map((v) => (v === null || v === undefined || (typeof v === 'number' && !isFinite(v))) ? '' : (typeof v === 'string' && v.includes(',') ? `"${v}"` : v)).join(','))].join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = name; a.click();
+}
+// ===== Project 01 · Flow Speed Tracer =====
+let mode = null, col = null, startPos = null, cal = [], pxPerCm = null, track = [], trials = [], stopFlag = false, livePos = null, liveT0 = 0;
+const STEPS = 5;
+overlay = () => {
+  if (cal.length) { ctx.strokeStyle = '#7B5CD6'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(...cal[0]); if (cal[1]) ctx.lineTo(...cal[1]); ctx.stroke(); cal.forEach((p) => { ctx.fillStyle = '#7B5CD6'; ctx.beginPath(); ctx.arc(p[0], p[1], 6, 0, 7); ctx.fill(); }); }
+  const pts = track.filter((p) => p.x !== null);
+  if (pts.length) { ctx.strokeStyle = '#E5484D'; ctx.lineWidth = 3; ctx.beginPath(); let pen = false; track.forEach((p) => { if (p.x === null) { pen = false; return; } pen ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); pen = true; }); ctx.stroke(); }
+  if (startPos) { ctx.strokeStyle = '#2BB673'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(startPos[0], startPos[1], 18, 0, 7); ctx.stroke(); }
+};
+const ready = () => {
+  ['pickBtn', 'calBtn'].forEach((k) => $(k).disabled = false); startPos = null; track = []; draw0();
+  setStep(2, STEPS); status(SRC.live ? 'Webcam on. Step 2: press 🎯 Click the marker, then click on the floating marker.' : 'Step 2: go to a frame where the marker is visible, press 🎯 Click the marker, then click on it.');
+  $('trackBtn').disabled = !(col && pxPerCm);
+};
+wireSource(ready);
+$('sampleA').onclick = () => loadSample('sample_flow_A.mp4', 30, ready);
+$('sampleB').onclick = () => loadSample('sample_flow_B.mp4', 30, ready);
+$('pickBtn').onclick = () => { mode = 'pick'; $('pickBtn').classList.add('on'); status('🎯 Click on the middle of the marker.'); };
+$('calBtn').onclick = () => { mode = 'cal'; cal = []; render(); $('calBtn').classList.add('on'); status('📏 Click the FIRST mark on the ruler.'); };
+const setScale = () => { if (cal.length === 2) { const px = Math.hypot(cal[1][0] - cal[0][0], cal[1][1] - cal[0][1]); pxPerCm = px / +$('calCm').value; $('calOut').textContent = `Scale: ${pxPerCm.toFixed(2)} pixels per cm`; } };
+$('calCm').onchange = setScale;
+view.addEventListener('click', (ev) => {
+  if (!SRC.loaded) return; const [x, y] = toPx(ev);
+  if (mode === 'pick') {
+    grab(); col = avgColor(x, y); startPos = [x, y]; $('swatch').style.background = rgb(col); mode = null; $('pickBtn').classList.remove('on'); render();
+    setStep(pxPerCm ? 4 : 3, STEPS); status(pxPerCm ? '✅ Ready: press ▶ Track.' : 'Step 3: press 📏 Mark the ruler and click two marks a known distance apart.');
+  } else if (mode === 'cal') {
+    cal.push([x, y]); render();
+    if (cal.length === 2) { setScale(); mode = null; $('calBtn').classList.remove('on'); setStep(col ? 4 : 2, STEPS); status(`📏 ${$('calOut').textContent}. ${col ? 'Now press ▶ Track.' : 'Now click the marker (step 2).'}`); }
+    else status('📏 Now click the SECOND mark.');
+  }
+  $('trackBtn').disabled = !(col && pxPerCm);
+});
+
+// ---------- tracking ----------
+function locate(near) { return findColor(col, +$('tol').value, near, 70) || findColor(col, +$('tol').value, null); }
+$('trackBtn').onclick = async () => {
+  track = []; stopFlag = false; $('trackBtn').disabled = true; $('stopBtn').disabled = false; $('saveBtn').disabled = true;
+  if (SRC.live) { livePos = startPos; liveT0 = performance.now() / 1000; onLiveFrame = (t) => { const p = locate(livePos); track.push({ t: t - liveT0, x: p ? p[0] : null, y: p ? p[1] : null }); if (p) livePos = p; if (track.length % 10 === 0) status(`Tracking live… ${track.length} frames`); }; status('Tracking live… press ■ Stop at the end of the run.'); return; }
+  const F = fps(), f0 = frameIdx(), last = lastFrame(); let pos = startPos, lost = 0;
+  for (let f = f0; f <= last && !stopFlag; f++) {
+    await seekTo((f + 0.5) / F); grab();
+    const p = locate(pos);
+    if (p) { track.push({ t: (f - f0) / F, x: p[0], y: p[1] }); pos = p; lost = 0; } else { track.push({ t: (f - f0) / F, x: null, y: null }); lost++; }
+    render(); status(`Tracking… frame ${f - f0 + 1} of ${last - f0 + 1}`);
+    if (lost >= Math.round(F * 0.7)) break;                    // marker has left the picture
+  }
+  finishTrack();
+};
+$('stopBtn').onclick = () => { stopFlag = true; if (SRC.live) { onLiveFrame = null; finishTrack(); } };
+function finishTrack() {
+  $('trackBtn').disabled = false; $('stopBtn').disabled = true;
+  while (track.length && track.at(-1).x === null) track.pop();   // the marker left: those frames are not "missing"
+  // the marker stopped at the end (hit the wall): drop the still frames at the end
+  const still = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) / pxPerCm / (b.t - a.t) < 0.5;
+  while (track.length > 3 && track.at(-1).x !== null && track.at(-2).x !== null && still(track.at(-2), track.at(-1))) track.pop();
+  analyse();
+}
+function speeds(tr) {
+  // raw speed between consecutive frames where both positions are known (cm/s)
+  const raw = tr.map((p, i) => { if (i === 0 || p.x === null || tr[i - 1].x === null) return null; return Math.hypot(p.x - tr[i - 1].x, p.y - tr[i - 1].y) / pxPerCm / (p.t - tr[i - 1].t); });
+  const w = Math.max(1, Math.round(+$('win').value)), h = Math.floor(w / 2);
+  const smooth = raw.map((_, i) => { const vals = raw.slice(Math.max(0, i - h), i + h + 1).filter((v) => v !== null); return (raw[i] !== null && vals.length >= Math.ceil(w / 2)) ? mean(vals) : null; });
+  return { raw, smooth };
+}
+let cur = null;
+function analyse() {
+  const valid = track.filter((p) => p.x !== null);
+  if (valid.length < 5) { status('⚠️ The marker was not found often enough. Move the tolerance slider to the right, click the marker again and retry.'); return; }
+  // drop the still start (marker not moving yet)
+  const p0 = valid[0]; let a = track.findIndex((p) => p.x !== null && Math.hypot(p.x - p0.x, p.y - p0.y) > 0.4 * pxPerCm); a = Math.max(0, a - 1);
+  const tr = track.slice(a).map((p) => ({ ...p, t: p.t - track[a].t }));
+  const { raw, smooth } = speeds(tr), sm = smooth.filter((v) => v !== null);
+  const missing = tr.filter((p) => p.x === null).length;
+  // average speed = distance travelled along the path / time, using only known steps
+  let dist = 0, time = 0; tr.forEach((p, i) => { if (raw[i] !== null) { dist += raw[i] * (p.t - tr[i - 1].t); time += p.t - tr[i - 1].t; } });
+  cur = { tr, raw, smooth, avg: dist / time, sd: sd(sm), max: Math.max(...sm), missPct: 100 * missing / tr.length };
+  $('vAvg').textContent = `${fmt(cur.avg)} cm/s`; $('vSd').textContent = `${fmt(cur.sd)} cm/s`; $('vMax').textContent = `${fmt(cur.max)} cm/s`; $('vMiss').textContent = `${missing} (${fmt(cur.missPct, 0)}%)`;
+  drawChart($('plot'), { xlab: 't (s)', ylab: 'speed (cm/s)', series: [
+    { pts: tr.map((p, i) => [p.t, raw[i]]), color: '#9AA8BA', dots: true, r: 3 },
+    { pts: tr.map((p, i) => [p.t, smooth[i]]), color: '#F28C28', line: true, width: 4 }] });
+  $('csvBtn').disabled = false; $('saveBtn').disabled = false; setStep(5, STEPS);
+  status(`✅ Tracked ${tr.length} frames (${missing} missing). Save the trial into flow A or flow B.`);
+}
+$('win').onchange = () => { if (cur) analyse(); };
+$('csvBtn').onclick = () => downloadCSV('flow_trial.csv', ['t_s', 'x_cm', 'y_cm', 'speed_raw_cm_s', 'speed_smoothed_cm_s', 'tracking'],
+  cur.tr.map((p, i) => [p.t.toFixed(4), p.x === null ? '' : (p.x / pxPerCm).toFixed(3), p.y === null ? '' : (p.y / pxPerCm).toFixed(3), cur.raw[i] === null ? '' : cur.raw[i].toFixed(3), cur.smooth[i] === null ? '' : cur.smooth[i].toFixed(3), p.x === null ? 'missing' : 'found']));
+
+// ---------- trials and comparison ----------
+$('saveBtn').onclick = () => {
+  const g = $('group').value, n = trials.filter((t) => t.group === g).length + 1;
+  trials.push({ group: g, name: `${g}${n}`, avg: cur.avg, sd: cur.sd, frames: cur.tr.length, miss: cur.missPct, win: +$('win').value });
+  $('saveBtn').disabled = true; showTrials(); status(`💾 Saved trial ${g}${n}. Run another trial or load the other flow.`);
+};
+$('clrBtn').onclick = () => { if (confirm('Delete all saved trials?')) { trials = []; showTrials(); } };
+function showTrials() {
+  table('trialTbl', ['Trial', 'Average speed (cm/s)', 'SD within trial', 'Frames', 'Missing %'], trials.map((t) => [t.name, fmt(t.avg), fmt(t.sd), t.frames, fmt(t.miss, 0)]));
+  const bars = [], notes = [];
+  ['A', 'B'].forEach((g, i) => { const v = trials.filter((t) => t.group === g).map((t) => t.avg); if (v.length) { bars.push({ label: `Flow ${g} (n=${v.length})`, value: mean(v), err: sd(v), color: i ? '#7B5CD6' : '#0FA3B1' }); notes.push(`Flow ${g}: ${fmt(mean(v))} ± ${fmt(sd(v))} cm/s (CV ${fmt(100 * sd(v) / mean(v), 0)}%)`); } });
+  drawBars($('bars'), bars, 'mean speed (cm/s)');
+  const nA = trials.filter((t) => t.group === 'A').length, nB = trials.filter((t) => t.group === 'B').length;
+  if (bars.length === 2 && (nA < 2 || nB < 2)) notes.push(`Difference B − A: <b>${fmt(bars[1].value - bars[0].value)} cm/s</b>. Save at least 2 trials per flow to see the trial-to-trial spread.`);
+  else if (bars.length === 2) notes.push(`Difference B − A: <b>${fmt(bars[1].value - bars[0].value)} cm/s</b>. ${Math.abs(bars[1].value - bars[0].value) > bars[0].err + bars[1].err ? 'The error bars do not overlap, so the difference is larger than the trial-to-trial variation.' : 'The error bars overlap: do more trials before concluding.'}`);
+  $('cmpNote').innerHTML = notes.length ? notes.join('<br>') : 'Save at least two trials for each flow.';
+  $('sumBtn').disabled = !trials.length;
+}
+$('sumBtn').onclick = () => downloadCSV('flow_all_trials.csv', ['group', 'trial', 'average_speed_cm_s', 'sd_within_trial_cm_s', 'frames', 'missing_pct', 'smoothing_window'], trials.map((t) => [t.group, t.name, t.avg.toFixed(3), t.sd.toFixed(3), t.frames, t.miss.toFixed(1), t.win]));
+function draw0() { drawChart($('plot'), { series: [] }); }
+draw0(); showTrials();
+</script>
+</body>
+</html>
